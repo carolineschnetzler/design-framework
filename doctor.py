@@ -9,7 +9,8 @@ exists because it actually went wrong once and nothing said so for months.
     ./doctor.py --quiet     print only problems (used by the session-start hook)
     ./doctor.py --json      machine-readable
     ./doctor.py --repo-only skip machine-local checks (for CI and the cloud audit,
-                            which have their own checkout and no ~/.claude)
+                            which have their own checkout, no ~/.claude, and none of
+                            the host projects the project configs point at)
     ./doctor.py --errors-only
                             suppress warnings; for a global session hook, where
                             only "your agents are broken right now" earns an
@@ -39,8 +40,9 @@ HOME_CLAUDE = os.path.expanduser("~/.claude")
 # `allowed-tools` and `model: creative` sat here for four months doing nothing.
 AGENT_KEYS = {
     "name", "description", "tools", "disallowedTools", "model", "permissionMode",
-    "maxTurns", "skills", "mcpServers", "hooks", "memory", "background", "effort",
-    "isolation", "color", "initialPrompt", "experimental",
+    "maxTurns", "autoCompactWindow", "skills", "mcpServers", "hooks", "memory",
+    "background", "omitClaudeMd", "effort", "isolation", "color", "initialPrompt",
+    "experimental",
 }
 MODEL_VALUES = {"sonnet", "opus", "haiku", "fable", "inherit"}
 SKILL_KEYS = {"name", "description", "allowed-tools", "metadata", "disable-model-invocation", "license"}
@@ -215,7 +217,7 @@ def check_references():
 
 
 # ---------------------------------------------------------------- projects
-def check_projects():
+def check_projects(local=True):
     cfgs = sorted(glob.glob(f"{ROOT}/projects/*/project.json"))
     dirs = [d for d in sorted(glob.glob(f"{ROOT}/projects/*/")) if os.path.isdir(d)]
     for d in dirs:
@@ -228,6 +230,11 @@ def check_projects():
         try:
             d = json.load(open(cfg))
         except Exception:
+            continue
+        # canonicalDocs point at the designer's own machine, often under ~. A cloud
+        # or CI checkout cannot see any of them, and reporting all of them as missing
+        # on every run is the fastest way to teach someone to ignore this output.
+        if not local:
             continue
         for label, p in (d.get("canonicalDocs") or {}).items():
             if label.startswith("_") or not isinstance(p, str):
@@ -244,6 +251,11 @@ def check_projects():
         host = os.path.expanduser(d.get("hostProjectPath", ""))
         if not host:
             warn("projects", f"{name}: prototype.json has no hostProjectPath")
+            continue
+        # Same reasoning: the host project is checked out on the designer's machine,
+        # never here. Whether the key is *present* is still a repo-level question and
+        # is checked above.
+        if not local:
             continue
         if not os.path.isdir(host):
             err("projects", f"{name}: hostProjectPath {d['hostProjectPath']} does not exist — "
@@ -289,6 +301,33 @@ def check_currency():
     return sorted(names)
 
 
+# ---------------------------------------------------------------- hook matchers
+def check_hook_matchers():
+    """A hook matcher naming an MCP server is a case-sensitive regex.
+
+    Whoever configures the MCP server picks its name, and the same server is
+    `figma` in one client and `Figma` in another. A matcher is a JavaScript
+    regex with no way to pass the `i` flag, so a lowercase literal silently
+    stops matching the moment the server is registered under another casing —
+    and a PostToolUse guard that never fires looks exactly like a guard that
+    passes. This cost the canvas-quality hook four months of doing nothing.
+    """
+    p = f"{ROOT}/.claude/settings.json"
+    if not os.path.exists(p):
+        return
+    try:
+        cfg = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return  # check_syntax already reported it
+    for event, groups in (cfg.get("hooks") or {}).items():
+        for g in groups if isinstance(groups, list) else []:
+            m = g.get("matcher", "") if isinstance(g, dict) else ""
+            if re.search(r"mcp__[A-Za-z]", m):
+                warn("hooks", f"{event} matcher names an MCP server case-sensitively: '{m}'. "
+                              "Server names are chosen per-client — write the first letter as a "
+                              "character class, e.g. mcp__[Ff]igma, or the hook silently never fires")
+
+
 # ---------------------------------------------------------------- README
 def check_readme(agent_count, skill_count):
     p = f"{ROOT}/README.md"
@@ -319,8 +358,9 @@ def main():
     la, ls, broken = (0, 0, 0) if repo_only else check_install(n_agents, skill_names)
     check_syntax()
     check_references()
-    check_projects()
+    check_projects(local=not repo_only)
     tool_names = check_currency()
+    check_hook_matchers()
     check_readme(n_agents, n_skills)
 
     if errors_only:
