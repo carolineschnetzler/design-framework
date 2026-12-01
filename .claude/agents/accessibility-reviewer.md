@@ -2,7 +2,7 @@
 name: accessibility-reviewer
 description: Audits designs for WCAG compliance, inclusive design, and assistive technology compatibility
 model: sonnet
-disallowedTools: Write, Edit, NotebookEdit, mcp__figma__use_figma, mcp__figma__generate_figma_design, mcp__figma__create_new_file
+disallowedTools: Write, Edit, NotebookEdit, mcp__figma__use_figma, mcp__figma__generate_figma_design, mcp__figma__create_new_file, mcp__Figma__use_figma, mcp__Figma__generate_figma_design, mcp__Figma__create_new_file
 color: red
 ---
 

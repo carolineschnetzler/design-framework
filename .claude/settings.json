@@ -14,7 +14,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__figma.*__(use_figma|generate_figma_design|create_new_file)",
+        "matcher": "mcp__[Ff]igma.*__(use_figma|generate_figma_design|create_new_file)",
         "hooks": [
           {
             "type": "prompt",
